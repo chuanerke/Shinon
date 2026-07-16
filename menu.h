@@ -2,7 +2,7 @@
 #define MENU_H
 
 #define LABEL_WIDTH 90
-#define LABEL_HEIGHT 10
+#define LABEL_HEIGHT 23
 
 
 typedef enum {
@@ -18,7 +18,7 @@ typedef struct {
 } Label;
 
 typedef struct {
-    Label label;
+    Label *label;
     uintptr_t xored;
 } M_Node;
 
@@ -36,8 +36,8 @@ Label labels[] = {
     {.action = REG, .text = "Made"},
     {.action = EXIT, .text = "Exit"}
 };
-M_Node *create_node(Label label);
-void append_label(Menu_List *ll, Label label);
+M_Node *create_node(Label *label);
+void append_label(Menu_List *ll, Label *label);
 Window create_label_win(Display *disp, Window base_win, XSetWindowAttributes attr, unsigned long mask, int init_x, int init_y);
 M_Node *next_node(M_Node *node, uintptr_t *prev);
 

@@ -20,9 +20,14 @@
 //     EOF
 // };
 
+/*
+    Large window upon which the labels reside, so as to allow
+    margin border when mouse is on a label
+*/
 
-#define LABEL_WIDTH 60
-#define LABEL_HEIGHT 10
+
+#define LABEL_WIDTH 90
+#define LABEL_HEIGHT 23
 
 
 typedef enum {
@@ -46,12 +51,12 @@ typedef struct {
 // };
 
 typedef struct {
-    Label label;
+    Label *label;
     uintptr_t xored;
 } M_Node;
 
 
-M_Node *create_node(Label label) {
+M_Node *create_node(Label *label) {
     M_Node *node = malloc(sizeof(*node));
     memset(node, 0, sizeof(*node));
     node->label = label;
@@ -63,7 +68,7 @@ typedef struct {
     M_Node *end;
 } Menu_List;
 
-void append_label(Menu_List *ll, Label label) {
+void append_label(Menu_List *ll, Label *label) {
     if (ll->end == NULL) {
         assert(ll->start == NULL);
         ll->end = create_node(label);

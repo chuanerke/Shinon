@@ -123,12 +123,10 @@ int main() {
     };
 
 
-
-
     screen = DefaultScreen(disp);
 
     menu_win_specs.attr.border_pixel = 0x0;
-    menu_win_specs.attr.background_pixel = 0xA020F0;
+    menu_win_specs.attr.background_pixel = 0xFFFFFF;
     menu_win_specs.attr.event_mask = ButtonPressMask | ExposureMask;
     
     unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
@@ -140,7 +138,7 @@ int main() {
     for (size_t i = 0; i < 5; i++) {
         labels[i].win = create_label_win(disp, base_win.win, menu_win_specs.attr, temp_mask, top_button, y_place );
         y_place += LABEL_HEIGHT;
-        append_label(&list, labels[i]);
+        append_label(&list, &labels[i]);
     }
     // Window menu_win = XCreateWindow(
     //     disp, base_win.win, menu_win_specs.pos_x, menu_win_specs.pos_y, menu_win_specs.win_width, menu_win_specs.win_height, menu_win_specs.border_width, 
@@ -155,7 +153,7 @@ int main() {
 
     uintptr_t prev = 0;
     for (M_Node *iter = list.start; iter; iter = next_node(iter, &prev)) {
-        XMapWindow(disp, iter->label.win);
+        XMapWindow(disp, iter->label->win);
     }
 
     for (;;) {
@@ -178,8 +176,8 @@ int main() {
     }
     prev = 0;
     for (M_Node *iter = list.start; iter; iter = next_node(iter, &prev)) {
-        XUnmapWindow(disp, iter->label.win);
-        XDestroyWindow(disp, iter->label.win);
+        XUnmapWindow(disp, iter->label->win);
+        XDestroyWindow(disp, iter->label->win);
     }
     XUnmapWindow(disp, base_win.win);
     XDestroyWindow(disp, base_win.win);
