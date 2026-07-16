@@ -8,6 +8,8 @@
 #include <X11/Xutil.h>
 #include <X11/Xos.h>
 
+#include "menu.h"
+
 /*
     NULL -> FILES -> Skins (Open, Default, etc) -> NULL
 */
@@ -26,34 +28,6 @@
 */
 
 
-#define LABEL_WIDTH 90
-#define LABEL_HEIGHT 23
-
-
-typedef enum {
-    EXIT,
-    REG,
-} Action;
-
-typedef struct {
-    Window win;
-    Action action;
-    char *text;
-    // uintptr_t sub_win;
-} Label;
-
-// Label labels[] = {
-//     {.action = REG, .text = "Hello"},
-//     {.action = REG, .text = "World"},
-//     {.action = REG, .text = "Menu"},
-//     {.action = REG, .text = "Made"},
-//     {.action = EXIT, .text = "Exit"}
-// };
-
-typedef struct {
-    Label *label;
-    uintptr_t xored;
-} M_Node;
 
 
 M_Node *create_node(Label *label) {
@@ -63,10 +37,6 @@ M_Node *create_node(Label *label) {
     return node;
 }
 
-typedef struct {
-    M_Node *start;
-    M_Node *end;
-} Menu_List;
 
 void append_label(Menu_List *ll, Label *label) {
     if (ll->end == NULL) {

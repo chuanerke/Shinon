@@ -13,6 +13,7 @@
 #include <assert.h>
 
 #include "res/test_2.xpm"
+#include "res/top_button.xpm"
 #include "menu.h"
 
 static int screen;
@@ -43,6 +44,14 @@ struct Window_specs {
     uint16_t depth;
 
     XSetWindowAttributes attr;
+};
+
+Label labels[] = {
+    {.action = REG, .text = "Hello"},
+    {.action = REG, .text = "World"},
+    {.action = REG, .text = "Menu"},
+    {.action = REG, .text = "Made"},
+    {.action = EXIT, .text = "Exit"}
 };
 
 
@@ -115,8 +124,8 @@ int main() {
     Pixmap p_main, main_mask;
     int status = XpmCreatePixmapFromData(disp, base_win.win, xpm_main, &p_main, &main_mask, &xpm_attr);
     printf("%d\n", status);
-    XSetForeground(disp, gc, WhitePixel(disp, screen));
-    XSetBackground(disp, gc, BlackPixel(disp, screen));
+    XSetForeground(disp, gc, BlackPixel(disp, screen));
+    XSetBackground(disp, gc, WhitePixel(disp, screen));
 
     struct Window_specs menu_win_specs = {
         100, 100, 300, 348, 1, d_depth
@@ -125,20 +134,36 @@ int main() {
 
     screen = DefaultScreen(disp);
 
+
     menu_win_specs.attr.border_pixel = 0x0;
     menu_win_specs.attr.background_pixel = 0xFFFFFF;
-    menu_win_specs.attr.event_mask = ButtonPressMask | ExposureMask;
+    menu_win_specs.attr.event_mask = ButtonPressMask | ExposureMask | EnterWindowMask | LeaveWindowMask | ExposureMask;
     
     unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
+
+    Window button_win = XCreateWindow(
+        disp, base_win.win, 
+        0, 0, 
+        15, 14,
+        0, DefaultDepth(disp, screen), 
+        InputOutput, DefaultVisual(disp, screen),
+        temp_mask, &menu_win_specs.attr
+    );
+
+    Pixmap p_top_button, top_button_mask;
+    status = XpmCreatePixmapFromData(disp, button_win, xpm_button, &p_top_button, &top_button_mask, &xpm_attr);
+
+
+
     int top_button = 10;
 
-    Menu_List list = {0};
+    // Menu_List list = {0};
 
     int y_place = top_button;
     for (size_t i = 0; i < 5; i++) {
         labels[i].win = create_label_win(disp, base_win.win, menu_win_specs.attr, temp_mask, top_button, y_place );
         y_place += LABEL_HEIGHT;
-        append_label(&list, &labels[i]);
+        // append_label(&list, &labels[i]);
     }
     // Window menu_win = XCreateWindow(
     //     disp, base_win.win, menu_win_specs.pos_x, menu_win_specs.pos_y, menu_win_specs.win_width, menu_win_specs.win_height, menu_win_specs.border_width, 
@@ -148,14 +173,25 @@ int main() {
 
     // XSetClipMask(disp, gc, main_mask);
     XSetClipOrigin(disp, gc, 0, 0);
+    XMapWindow(disp, button_win);
+
     XMapWindow(disp, base_win.win);
+
     // XMapWindow(disp, menu_win);
 
     uintptr_t prev = 0;
-    for (M_Node *iter = list.start; iter; iter = next_node(iter, &prev)) {
-        XMapWindow(disp, iter->label->win);
-    }
+    // for (M_Node *iter = list.start; iter; iter = next_node(iter, &prev)) {
+    //     XMapWindow(disp, iter->label->win);
+    // }
+    // for (size_t i = 0; i < 5; i++) {
+    //     XMapWindow(disp, labels[i].win);
+    //     // XDrawImageString(disp, labels[i].win, gc, 0, 10, labels[i].text, strlen(labels[i].text));
+    // }
 
+    char *clicked = "CLICKED!";
+    int mapped = 0;
+
+    // Terrible code, just for debugging right now
     for (;;) {
         while (XPending(disp)) {
             XNextEvent(disp, &event);
@@ -164,20 +200,68 @@ int main() {
                 if (event.xexpose.count == 0) {
                     XSetClipOrigin(disp, gc, 0, 0);
                     XCopyArea(disp, p_main, base_win.win, gc, 0, 0, 275, 348, 0, 0);
+                    XCopyArea(disp, p_top_button, button_win, gc, 0, 0, 15, 14, 0, 0);
+
                 }
                 break;
             case ButtonPress:
                 if (event.xbutton.button == Button1) {
-
+                    if (mapped == 1 && (base_win.win == event.xcrossing.window)) {
+                        for (size_t i = 0; i < 5; i++) {
+                            XClearWindow(disp, labels[i].win);
+                            XUnmapWindow(disp, labels[i].win);
+                        }   
+                        mapped = 0;
+                    }
+                    if (button_win == event.xcrossing.window) {
+                        if (mapped == 0) {
+                            for (size_t i = 0; i < 5; i++) {
+                                XMapWindow(disp, labels[i].win);
+                                XClearWindow(disp, labels[i].win);
+                                XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));
+                                mapped = 1;
+                            }   
+                        } else {
+                            for (size_t i = 0; i < 5; i++) {
+                                XClearWindow(disp, labels[i].win);
+                                XUnmapWindow(disp, labels[i].win);
+                            }   
+                            mapped = 0;
+                        }
+                    } 
+                    if (mapped == 1) {
+                        for (size_t i = 0; i < 5; i++) {
+                            if (labels[i].win == event.xcrossing.window) {
+                                XDrawImageString(disp, labels[i].win, gc, 2, 14, clicked, strlen(clicked));
+                            }
+                        }
+                    }   
                 }
+                break;
+            case EnterNotify:
+                for (size_t i = 0; i < 5; i++) {
+                    // XMapWindow(disp, labels[i].win);
+                    // XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));]
+                    if (labels[i].win == event.xcrossing.window) {
+                        XSetWindowBackground(disp, labels[i].win, 0x00DD00);
+                        XClearWindow(disp, labels[i].win);
+                        XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));
+
+                        XMapWindow(disp, labels[i].win);
+                    } else {
+                        XSetWindowBackground(disp, labels[i].win, 0xFFFFFF);
+                        XClearWindow(disp, labels[i].win);
+                        XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));
+                    }
+                }   
                 break;
             }
         }
     }
     prev = 0;
-    for (M_Node *iter = list.start; iter; iter = next_node(iter, &prev)) {
-        XUnmapWindow(disp, iter->label->win);
-        XDestroyWindow(disp, iter->label->win);
+    for (size_t i = 0; i < 5; i++) {
+        XUnmapWindow(disp, labels[i].win);
+        XDestroyWindow(disp, labels[i].win);
     }
     XUnmapWindow(disp, base_win.win);
     XDestroyWindow(disp, base_win.win);
