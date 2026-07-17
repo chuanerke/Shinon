@@ -16,6 +16,13 @@
 #include "res/top_button.xpm"
 #include "menu.h"
 
+// TODO: clean up main(), create proper menu logic
+//       add the different buttons (play, pause, etc)
+//       add directory handling + text scrolling
+//       add volume bar & scrolling text on top
+//       then work on libav parts
+
+
 static int screen;
 static int d_depth;
 static XpmAttributes xpm_attr;
@@ -46,15 +53,50 @@ struct Window_specs {
     XSetWindowAttributes attr;
 };
 
-Label labels[] = {
-    {.action = REG, .text = "Hello"},
-    {.action = REG, .text = "World"},
-    {.action = REG, .text = "Menu"},
-    {.action = REG, .text = "Made"},
-    {.action = EXIT, .text = "Exit"}
+
+static size_t label_num = 5;
+Label labels[5] = {
+    {.action = REG, .text = "Hello", .sub_win = 0},
+    {.action = REG, .text = "World", .sub_win = 0},
+    {.action = REG, .text = "Menu",  .sub_win = 0},
+    {.action = REG, .text = "Made",  .sub_win = 0},
+    {.action = EXIT, .text = "Exit",  .sub_win = 0}
+};
+
+struct Label_Colors l_colors = {
+    0xffffff, 0x1d1d1d,
+    0x224eb7, 0xffffff
 };
 
 
+void init_label_gc(Display *disp) {
+    unsigned long value_mask = GCForeground | GCBackground | GCFillStyle;
+    XGCValues *values = malloc(sizeof(XGCValues));
+    values->foreground = l_colors.fg;
+    values->background = l_colors.bg;
+    values->fill_style = FillSolid;
+    
+    for (size_t i = 0; i < label_num; i++) {
+        labels[i].gc = XCreateGC(disp, labels[i].win, value_mask, values);
+    }
+
+    free(values);
+}
+
+void map_labels(Display *disp) {
+    for (size_t i = 0; i < label_num; i++) {
+        XMapWindow(disp, labels[i].win);
+        XClearWindow(disp, labels[i].win);
+        XDrawImageString(disp, labels[i].win, labels[i].gc, 2, 14, labels[i].text, strlen(labels[i].text));
+    }   
+}
+
+void unmap_labels(Display *disp) {
+    for (size_t i = 0; i < label_num; i++) {
+        XClearWindow(disp, labels[i].win);
+        XUnmapWindow(disp, labels[i].win);
+    }   
+}
 
 void create_base_win(Display *disp, Base_window *b_win) {
     screen = DefaultScreen(disp);
@@ -63,7 +105,7 @@ void create_base_win(Display *disp, Base_window *b_win) {
     d_depth = DefaultDepth(disp, screen);
 
     b_win->attr.border_pixel = 0x0;
-    b_win->attr.background_pixel = 0xA020F0;
+    b_win->attr.background_pixel = 0xFFFFFF;
     b_win->attr.event_mask = ButtonPressMask | ExposureMask;
     
     temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
@@ -79,6 +121,7 @@ void create_base_win(Display *disp, Base_window *b_win) {
     XSetWMName(disp, b_win->win, &win_name);
     XStringListToTextProperty(&(b_win->icon_name), 1, &icon_name);
     XSetWMIconName(disp, b_win->win, &icon_name);
+
 }
 
 void set_hints(Display *disp, Window win, uint16_t win_width, uint16_t win_height) {
@@ -100,6 +143,7 @@ void set_hints(Display *disp, Window win, uint16_t win_width, uint16_t win_heigh
     XFree(wm_hints);
     XFree(wm_size);
 }
+
 
 int main() {
     Display *disp;
@@ -127,71 +171,54 @@ int main() {
     XSetForeground(disp, gc, BlackPixel(disp, screen));
     XSetBackground(disp, gc, WhitePixel(disp, screen));
 
-    struct Window_specs menu_win_specs = {
-        100, 100, 300, 348, 1, d_depth
-    };
-
-
     screen = DefaultScreen(disp);
 
+    XSetWindowAttributes button_attr;
+    button_attr.border_pixel = 0x0;
+    button_attr.background_pixel = 0xFFFFFF;
+    button_attr.event_mask = ButtonPressMask | ExposureMask;
 
-    menu_win_specs.attr.border_pixel = 0x0;
-    menu_win_specs.attr.background_pixel = 0xFFFFFF;
-    menu_win_specs.attr.event_mask = ButtonPressMask | ExposureMask | EnterWindowMask | LeaveWindowMask | ExposureMask;
-    
+    XSetWindowAttributes label_attr;
+    label_attr.border_pixel = 0x0;
+    label_attr.background_pixel = 0xFFFFFF;
+    label_attr.event_mask = ButtonPressMask | ExposureMask | EnterWindowMask | LeaveWindowMask;
+
     unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
 
+
+    struct Window_specs button = {15, 14, 0, 0, 0, DefaultDepth(disp, screen), button_attr};
     Window button_win = XCreateWindow(
         disp, base_win.win, 
-        0, 0, 
-        15, 14,
-        0, DefaultDepth(disp, screen), 
+        button.pos_x, button.pos_y, 
+        button.win_width, button.win_height,
+        button.border_width, button.depth, 
         InputOutput, DefaultVisual(disp, screen),
-        temp_mask, &menu_win_specs.attr
+        temp_mask, &button.attr
     );
 
     Pixmap p_top_button, top_button_mask;
     status = XpmCreatePixmapFromData(disp, button_win, xpm_button, &p_top_button, &top_button_mask, &xpm_attr);
 
-
-
     int top_button = 10;
-
-    // Menu_List list = {0};
-
     int y_place = top_button;
-    for (size_t i = 0; i < 5; i++) {
-        labels[i].win = create_label_win(disp, base_win.win, menu_win_specs.attr, temp_mask, top_button, y_place );
-        y_place += LABEL_HEIGHT;
-        // append_label(&list, &labels[i]);
-    }
-    // Window menu_win = XCreateWindow(
-    //     disp, base_win.win, menu_win_specs.pos_x, menu_win_specs.pos_y, menu_win_specs.win_width, menu_win_specs.win_height, menu_win_specs.border_width, 
-    //     menu_win_specs.depth, InputOutput, DefaultVisual(disp, screen), 
-    //     temp_mask, &menu_win_specs.attr
-    // );
+    for (size_t i = 0; i < label_num; i++) {
+        labels[i].win = create_label_win(disp, base_win.win, label_attr, temp_mask, top_button, y_place );
 
-    // XSetClipMask(disp, gc, main_mask);
+        y_place += LABEL_HEIGHT;
+    }
+
+    init_label_gc(disp);
+
     XSetClipOrigin(disp, gc, 0, 0);
     XMapWindow(disp, button_win);
-
     XMapWindow(disp, base_win.win);
 
-    // XMapWindow(disp, menu_win);
-
     uintptr_t prev = 0;
-    // for (M_Node *iter = list.start; iter; iter = next_node(iter, &prev)) {
-    //     XMapWindow(disp, iter->label->win);
-    // }
-    // for (size_t i = 0; i < 5; i++) {
-    //     XMapWindow(disp, labels[i].win);
-    //     // XDrawImageString(disp, labels[i].win, gc, 0, 10, labels[i].text, strlen(labels[i].text));
-    // }
 
     char *clicked = "CLICKED!";
-    int mapped = 0;
+    _Bool mapped = 0x0;
+    int current_label = 0;
 
-    // Terrible code, just for debugging right now
     for (;;) {
         while (XPending(disp)) {
             XNextEvent(disp, &event);
@@ -206,59 +233,49 @@ int main() {
                 break;
             case ButtonPress:
                 if (event.xbutton.button == Button1) {
-                    if (mapped == 1 && (base_win.win == event.xcrossing.window)) {
-                        for (size_t i = 0; i < 5; i++) {
-                            XClearWindow(disp, labels[i].win);
-                            XUnmapWindow(disp, labels[i].win);
-                        }   
-                        mapped = 0;
-                    }
-                    if (button_win == event.xcrossing.window) {
-                        if (mapped == 0) {
-                            for (size_t i = 0; i < 5; i++) {
-                                XMapWindow(disp, labels[i].win);
-                                XClearWindow(disp, labels[i].win);
-                                XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));
-                                mapped = 1;
-                            }   
-                        } else {
-                            for (size_t i = 0; i < 5; i++) {
-                                XClearWindow(disp, labels[i].win);
-                                XUnmapWindow(disp, labels[i].win);
-                            }   
-                            mapped = 0;
-                        }
+                    if (button_win == event.xbutton.window) {
+                        mapped ? unmap_labels(disp) : map_labels(disp);
+                        mapped ^= 0x1;
                     } 
-                    if (mapped == 1) {
-                        for (size_t i = 0; i < 5; i++) {
-                            if (labels[i].win == event.xcrossing.window) {
-                                XDrawImageString(disp, labels[i].win, gc, 2, 14, clicked, strlen(clicked));
-                            }
-                        }
-                    }   
-                }
-                break;
-            case EnterNotify:
-                for (size_t i = 0; i < 5; i++) {
-                    // XMapWindow(disp, labels[i].win);
-                    // XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));]
-                    if (labels[i].win == event.xcrossing.window) {
-                        XSetWindowBackground(disp, labels[i].win, 0x00DD00);
-                        XClearWindow(disp, labels[i].win);
-                        XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));
 
-                        XMapWindow(disp, labels[i].win);
-                    } else {
-                        XSetWindowBackground(disp, labels[i].win, 0xFFFFFF);
-                        XClearWindow(disp, labels[i].win);
-                        XDrawImageString(disp, labels[i].win, gc, 2, 14, labels[i].text, strlen(labels[i].text));
+                    if (labels[current_label].win == event.xbutton.window) {
+                        if (labels[current_label].action == EXIT) {
+                            goto end;
+                        }
+                        XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
+                    } 
+                    if (base_win.win == event.xbutton.window) {
+                        if (mapped) unmap_labels(disp);
+                        mapped ^= 0x1;
                     }
                 }   
                 break;
+            case EnterNotify:
+                for (size_t i = 0; i < label_num; i++) {
+                    if (labels[i].win == event.xcrossing.window) {
+                        current_label = i;
+                        break;
+                    } 
+                }   
+                XSetWindowBackground(disp, event.xcrossing.window, l_colors.highlight_bg);
+                XSetForeground(disp, labels[current_label].gc, l_colors.highlight_fg);
+                XSetBackground(disp, labels[current_label].gc, l_colors.highlight_bg);
+                XClearWindow(disp, event.xcrossing.window);
+                XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, labels[current_label].text, strlen(labels[current_label].text));
+
+                break;
+            case LeaveNotify:
+                XSetWindowBackground(disp, event.xcrossing.window, l_colors.bg);
+                XSetForeground(disp, labels[current_label].gc, l_colors.fg);
+                XSetBackground(disp, labels[current_label].gc, l_colors.bg);
+                XClearWindow(disp, event.xcrossing.window);
+                XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, labels[current_label].text, strlen(labels[current_label].text));
+                break;
             }
+
         }
     }
-    prev = 0;
+end:
     for (size_t i = 0; i < 5; i++) {
         XUnmapWindow(disp, labels[i].win);
         XDestroyWindow(disp, labels[i].win);
