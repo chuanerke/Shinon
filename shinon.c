@@ -1,3 +1,4 @@
+
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xos.h>
@@ -14,7 +15,12 @@
 
 #include "res/test_2.xpm"
 #include "res/top_button.xpm"
+
 #include "menu.h"
+#include "sofd/libsofd.h"
+
+
+
 
 // TODO: clean up main(), create proper menu logic
 //       add the different buttons (play, pause, etc)
@@ -56,24 +62,23 @@ struct Window_specs {
 
 static size_t label_num = 5;
 Label labels[5] = {
-    {.action = REG, .text = "Hello", .sub_win = 0},
-    {.action = REG, .text = "World", .sub_win = 0},
-    {.action = REG, .text = "Menu",  .sub_win = 0},
-    {.action = REG, .text = "Made",  .sub_win = 0},
-    {.action = EXIT, .text = "Exit",  .sub_win = 0}
+    {.win = 0, .action = OPEN_DIR, .text = "File", .sub_win = 0},
+    {.win = 0, .action = REG, .text = "World", .sub_win = 0},
+    {.win = 0, .action = REG, .text = "Menu",  .sub_win = 0},
+    {.win = 0, .action = REG, .text = "Made",  .sub_win = 0},
+    {.win = 0, .action = EXIT, .text = "Exit",  .sub_win = 0}
 };
 
 struct Label_Colors l_colors = {
-    0xffffff, 0x1d1d1d,
-    0x224eb7, 0xffffff
+    {0xffffff, 0x1d1d1d},
+    {0x224eb7, 0xffffff}
 };
-
 
 void init_label_gc(Display *disp) {
     unsigned long value_mask = GCForeground | GCBackground | GCFillStyle;
     XGCValues *values = malloc(sizeof(XGCValues));
-    values->foreground = l_colors.fg;
-    values->background = l_colors.bg;
+    values->foreground = l_colors.normal.fg;
+    values->background = l_colors.normal.bg;
     values->fill_style = FillSolid;
     
     for (size_t i = 0; i < label_num; i++) {
@@ -144,6 +149,27 @@ void set_hints(Display *disp, Window win, uint16_t win_width, uint16_t win_heigh
     XFree(wm_size);
 }
 
+void change_menu_color(_Bool enter, Display *disp, Window event_win, int current_label) {
+    struct Color_Pairs *ch_colors = &l_colors.normal + enter;
+
+    XSetWindowBackground(disp, event_win, ch_colors->bg);
+    XSetForeground(disp, labels[current_label].gc, ch_colors->fg);
+    XSetBackground(disp, labels[current_label].gc, ch_colors->bg);
+
+    XClearWindow(disp, event_win);
+    XDrawImageString(
+        disp, labels[current_label].win, 
+        labels[current_label].gc, 2, 14, 
+        labels[current_label].text, 
+        strlen(labels[current_label].text)
+    );
+}
+
+#if 0
+void handle_label_actions(void) {
+
+}
+#endif
 
 int main() {
     Display *disp;
@@ -185,7 +211,6 @@ int main() {
 
     unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
 
-
     struct Window_specs button = {15, 14, 0, 0, 0, DefaultDepth(disp, screen), button_attr};
     Window button_win = XCreateWindow(
         disp, base_win.win, 
@@ -213,22 +238,33 @@ int main() {
     XMapWindow(disp, button_win);
     XMapWindow(disp, base_win.win);
 
-    uintptr_t prev = 0;
-
     char *clicked = "CLICKED!";
     _Bool mapped = 0x0;
     int current_label = 0;
 
+    x_fib_cfg_filter_callback(NULL);
+    x_fib_configure(1, "Open File");
+    x_fib_load_recent("/tmp/sofd.recent");
+
     for (;;) {
         while (XPending(disp)) {
             XNextEvent(disp, &event);
+
+            if (x_fib_handle_events (disp, &event)) {
+				if (x_fib_status() > 0) {
+					char *fn = x_fib_filename();
+					printf ("OPEN '%s'\n", fn);
+					x_fib_add_recent(fn, time(NULL));
+					free(fn);
+				}
+			} else {
+
             switch (event.type) {
             case Expose:
                 if (event.xexpose.count == 0) {
                     XSetClipOrigin(disp, gc, 0, 0);
                     XCopyArea(disp, p_main, base_win.win, gc, 0, 0, 275, 348, 0, 0);
                     XCopyArea(disp, p_top_button, button_win, gc, 0, 0, 15, 14, 0, 0);
-
                 }
                 break;
             case ButtonPress:
@@ -241,6 +277,8 @@ int main() {
                     if (labels[current_label].win == event.xbutton.window) {
                         if (labels[current_label].action == EXIT) {
                             goto end;
+                        } if (labels[current_label].action == OPEN_DIR) {
+                            x_fib_show(disp, 0, 300, 300);
                         }
                         XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
                     } 
@@ -257,25 +295,26 @@ int main() {
                         break;
                     } 
                 }   
-                XSetWindowBackground(disp, event.xcrossing.window, l_colors.highlight_bg);
-                XSetForeground(disp, labels[current_label].gc, l_colors.highlight_fg);
-                XSetBackground(disp, labels[current_label].gc, l_colors.highlight_bg);
-                XClearWindow(disp, event.xcrossing.window);
-                XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, labels[current_label].text, strlen(labels[current_label].text));
-
+                change_menu_color(True, disp, labels[current_label].win, current_label);
                 break;
             case LeaveNotify:
-                XSetWindowBackground(disp, event.xcrossing.window, l_colors.bg);
-                XSetForeground(disp, labels[current_label].gc, l_colors.fg);
-                XSetBackground(disp, labels[current_label].gc, l_colors.bg);
-                XClearWindow(disp, event.xcrossing.window);
-                XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, labels[current_label].text, strlen(labels[current_label].text));
+                change_menu_color(False, disp, labels[current_label].win, current_label);
                 break;
             }
+        }
 
         }
+        if (x_fib_status() > 0) {
+            break;
+		}
     }
+
+
 end:
+    x_fib_close (disp);
+	x_fib_save_recent ("/tmp/sofd.recent");
+	x_fib_free_recent ();
+
     for (size_t i = 0; i < 5; i++) {
         XUnmapWindow(disp, labels[i].win);
         XDestroyWindow(disp, labels[i].win);

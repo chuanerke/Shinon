@@ -20,13 +20,15 @@ typedef struct {
     uintptr_t sub_win;
 } Label;    
 
-struct Label_Colors {
+struct Color_Pairs {
     int bg;
     int fg;
-    int highlight_bg;
-    int highlight_fg;
 };
 
+struct Label_Colors {
+    struct Color_Pairs normal;
+    struct Color_Pairs highlight;
+};
 
 Window create_label_win(Display *disp, Window base_win, XSetWindowAttributes attr, unsigned long mask, int init_x, int init_y);
 
