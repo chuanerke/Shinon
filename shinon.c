@@ -15,7 +15,6 @@
 #include "res/test_2.xpm"
 #include "res/top_button.xpm"
 
-#include "menu.h"
 #include "sofd/libsofd.h"
 #include "miniaudio/miniaudio.h"
 #include "audio/audio.h"
@@ -28,6 +27,33 @@ static int screen;
 static int d_depth;
 static XpmAttributes xpm_attr;
 
+#define LABEL_WIDTH 90
+#define LABEL_HEIGHT 24
+
+typedef enum {
+    REG,
+    OPEN_DIR,
+    PARENT,
+    EXIT
+} Action;
+
+typedef struct {
+    Window win;
+    Action action;
+    char *text;
+    GC gc;
+    uintptr_t sub_win;
+} Label;    
+
+struct Color_Pairs {
+    int bg;
+    int fg;
+};
+
+struct Label_Colors {
+    struct Color_Pairs normal;
+    struct Color_Pairs highlight;
+};
 
 typedef struct {
     char *win_name;
@@ -69,6 +95,22 @@ struct Label_Colors l_colors = {
     {0x224eb7, 0xffffff}
 };
 
+void change_menu_color(_Bool enter, Display *disp, int current_label) {
+    struct Color_Pairs *ch_colors = &l_colors.normal + enter;
+
+    XSetWindowBackground(disp, labels[current_label].win, ch_colors->bg);
+    XSetForeground(disp, labels[current_label].gc, ch_colors->fg);
+    XSetBackground(disp, labels[current_label].gc, ch_colors->bg);
+
+    XClearWindow(disp, labels[current_label].win);
+    XDrawImageString(
+        disp, labels[current_label].win, 
+        labels[current_label].gc, 2, 14, 
+        labels[current_label].text, 
+        strlen(labels[current_label].text)
+    );
+}
+
 void init_label_gc(Display *disp) {
     unsigned long value_mask = GCForeground | GCBackground | GCFillStyle;
     XGCValues *values = malloc(sizeof(XGCValues));
@@ -81,6 +123,21 @@ void init_label_gc(Display *disp) {
     }
 
     free(values);
+}
+
+Window create_label_win(Display *disp, Window base_win, XSetWindowAttributes attr, unsigned long mask, int init_x, int init_y) {
+    int screen = DefaultScreen(disp);
+
+    Window l_win = XCreateWindow(
+        disp, base_win, 
+        init_x, init_y, 
+        LABEL_WIDTH, LABEL_HEIGHT,
+        1, DefaultDepth(disp, screen), 
+        InputOutput, DefaultVisual(disp, screen),
+        mask, &attr
+    );
+    
+    return l_win;
 }
 
 void map_labels(Display *disp) {
@@ -96,6 +153,22 @@ void unmap_labels(Display *disp) {
         XClearWindow(disp, labels[i].win);
         XUnmapWindow(disp, labels[i].win);
     }   
+}
+
+void init_labels(Display *disp, Window base_win, uint16_t top_pos) {
+    XSetWindowAttributes label_attr;
+    label_attr.border_pixel = 0x0;
+    label_attr.background_pixel = 0xFFFFFF;
+    label_attr.event_mask = ButtonPressMask | ExposureMask | EnterWindowMask | LeaveWindowMask;
+    unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
+
+    int y_place = top_pos;
+    for (size_t i = 0; i < label_num; i++) {
+        labels[i].win = create_label_win(disp, base_win, label_attr, temp_mask, top_pos, y_place);
+        y_place += LABEL_HEIGHT;
+    }
+
+    init_label_gc(disp);
 }
 
 void create_base_win(Display *disp, Base_window *b_win) {
@@ -144,23 +217,22 @@ void set_hints(Display *disp, Window win, uint16_t win_width, uint16_t win_heigh
     XFree(wm_size);
 }
 
-void change_menu_color(_Bool enter, Display *disp, Window event_win, int current_label) {
-    struct Color_Pairs *ch_colors = &l_colors.normal + enter;
+Window create_win_from_specs(Display *disp, Window root_win, struct Window_specs specs) {
+    unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
 
-    XSetWindowBackground(disp, event_win, ch_colors->bg);
-    XSetForeground(disp, labels[current_label].gc, ch_colors->fg);
-    XSetBackground(disp, labels[current_label].gc, ch_colors->bg);
-
-    XClearWindow(disp, event_win);
-    XDrawImageString(
-        disp, labels[current_label].win, 
-        labels[current_label].gc, 2, 14, 
-        labels[current_label].text, 
-        strlen(labels[current_label].text)
+    Window win = XCreateWindow(
+        disp, root_win, 
+        specs.pos_x, specs.pos_y, 
+        specs.win_width, specs.win_height,
+        specs.border_width, specs.depth, 
+        InputOutput, DefaultVisual(disp, screen),
+        temp_mask, &specs.attr
     );
+
+    return win;
 }
 
-static int fib_filter_movie_filename (const char *name) {
+static int fib_filter_audio_filename (const char *name) {
 	const int l3 = strlen(name) - 3;
 	const int l4 = l3 - 1;
 	const int l5 = l4 - 1;
@@ -180,11 +252,43 @@ static int fib_filter_movie_filename (const char *name) {
 	return 0;
 }
 
-#if 0
-void handle_label_actions(void) {
+void sh_cleanup(Display *disp, char *fn, Window base_win) {
+    x_fib_close(disp);
+	x_fib_save_recent("/tmp/sofd.recent");
+	x_fib_free_recent();
+
+    uninit_engine();
+
+    free(fn);
+
+    for (size_t i = 0; i < 5; i++) {
+        XUnmapWindow(disp, labels[i].win);
+        XDestroyWindow(disp, labels[i].win);
+    }
+    XUnmapWindow(disp, base_win);
+    XDestroyWindow(disp, base_win);
+    XCloseDisplay(disp);
 
 }
-#endif
+
+void handle_label_actions(Display *disp, char *fn, Window base_win, int current_label) {
+    char *clicked = "CLICKED!";
+
+    switch (labels[current_label].action) {
+    case EXIT:
+        sh_cleanup(disp, fn, base_win);
+        exit(1);
+        break;
+    case OPEN_DIR:
+        x_fib_show(disp, 0, 300, 300);
+        break;
+    default:
+        XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
+    }
+
+}
+
+
 
 int main() {
     Display *disp;
@@ -192,6 +296,8 @@ int main() {
         fprintf(stderr, "Could not open display\n");
         return -1;
     }
+    screen = DefaultScreen(disp);
+
     Base_window base_win = {
         .win_name = "Shinon", 
         .icon_name = "Sh",
@@ -201,71 +307,42 @@ int main() {
 
     create_base_win(disp, &base_win);
     set_hints(disp, base_win.win, base_win.win_width, base_win.win_height);
-    
-    GC gc;
-    gc = XCreateGC(disp, base_win.win, 0, NULL);
-    XEvent event;
+    GC gc = XCreateGC(disp, base_win.win, 0, NULL);
+    XSetForeground(disp, gc, BlackPixel(disp, screen));
+    XSetBackground(disp, gc, WhitePixel(disp, screen));
 
     xpm_attr.color_key = XPM_COLOR;
     xpm_attr.valuemask = XpmColorKey | XpmColorTable;
 
     Pixmap p_main, main_mask;
     int status = XpmCreatePixmapFromData(disp, base_win.win, xpm_main, &p_main, &main_mask, &xpm_attr);
-    printf("%d\n", status);
-    XSetForeground(disp, gc, BlackPixel(disp, screen));
-    XSetBackground(disp, gc, WhitePixel(disp, screen));
-
-    screen = DefaultScreen(disp);
+    assert(status == 0);
 
     XSetWindowAttributes button_attr;
     button_attr.border_pixel = 0x0;
     button_attr.background_pixel = 0xFFFFFF;
     button_attr.event_mask = ButtonPressMask | ExposureMask;
-
-    XSetWindowAttributes label_attr;
-    label_attr.border_pixel = 0x0;
-    label_attr.background_pixel = 0xFFFFFF;
-    label_attr.event_mask = ButtonPressMask | ExposureMask | EnterWindowMask | LeaveWindowMask;
-
-    unsigned long temp_mask = CWBackPixel | CWBorderPixel | CWEventMask;
-
     struct Window_specs button = {15, 14, 0, 0, 0, DefaultDepth(disp, screen), button_attr};
-    Window button_win = XCreateWindow(
-        disp, base_win.win, 
-        button.pos_x, button.pos_y, 
-        button.win_width, button.win_height,
-        button.border_width, button.depth, 
-        InputOutput, DefaultVisual(disp, screen),
-        temp_mask, &button.attr
-    );
+    Window button_win = create_win_from_specs(disp, base_win.win, button);
 
     Pixmap p_top_button, top_button_mask;
     status = XpmCreatePixmapFromData(disp, button_win, xpm_button, &p_top_button, &top_button_mask, &xpm_attr);
 
-    int top_button = 10;
-    int y_place = top_button;
-    for (size_t i = 0; i < label_num; i++) {
-        labels[i].win = create_label_win(disp, base_win.win, label_attr, temp_mask, top_button, y_place );
-
-        y_place += LABEL_HEIGHT;
-    }
-
-    init_label_gc(disp);
+    init_labels(disp, base_win.win, button.win_width);
 
     XSetClipOrigin(disp, gc, 0, 0);
     XMapWindow(disp, button_win);
     XMapWindow(disp, base_win.win);
 
-    char *clicked = "CLICKED!";
+    x_fib_cfg_filter_callback(fib_filter_audio_filename);
+    x_fib_configure(1, "Open File");
+    x_fib_load_recent("/tmp/sofd.recent");
+    char *fn = NULL;
+
     _Bool mapped = 0x0;
     int current_label = 0;
 
-    x_fib_cfg_filter_callback(fib_filter_movie_filename);
-    x_fib_configure(1, "Open File");
-    x_fib_load_recent("/tmp/sofd.recent");
-
-    char *fn = NULL;
-
+    XEvent event;
     for (;;) {
         while (XPending(disp)) {
             XNextEvent(disp, &event);
@@ -278,7 +355,7 @@ int main() {
 					x_fib_add_recent(fn, time(NULL));
 
 				}
-			} else {
+			}
 
             switch (event.type) {
             case Expose:
@@ -296,17 +373,14 @@ int main() {
                     } 
 
                     if (labels[current_label].win == event.xbutton.window) {
-                        if (labels[current_label].action == EXIT) {
-                            goto end;
-                        } if (labels[current_label].action == OPEN_DIR) {
-                            x_fib_show(disp, 0, 300, 300);
-                        } else {
-                            XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
-                        }
+                        handle_label_actions(disp, fn, base_win.win, current_label);
                     } 
+
                     if (base_win.win == event.xbutton.window) {
-                        if (mapped) unmap_labels(disp);
-                        mapped ^= 0x1;
+                        if (mapped) {
+                            unmap_labels(disp);
+                            mapped ^= 0x1;
+                        }
                     }
                 }   
                 break;
@@ -317,34 +391,15 @@ int main() {
                         break;
                     } 
                 }   
-                change_menu_color(True, disp, labels[current_label].win, current_label);
+                change_menu_color(True, disp, current_label);
                 break;
             case LeaveNotify:
-                change_menu_color(False, disp, labels[current_label].win, current_label);
+                change_menu_color(False, disp, current_label);
                 break;
             }
         }
-
-        }
-
     }
 
-end:
-    x_fib_close(disp);
-	x_fib_save_recent("/tmp/sofd.recent");
-	x_fib_free_recent();
-
-    uninit_engine();
-
-    free(fn);
-
-    for (size_t i = 0; i < 5; i++) {
-        XUnmapWindow(disp, labels[i].win);
-        XDestroyWindow(disp, labels[i].win);
-    }
-    XUnmapWindow(disp, base_win.win);
-    XDestroyWindow(disp, base_win.win);
-    XCloseDisplay(disp);
 
     return 0;
 }
