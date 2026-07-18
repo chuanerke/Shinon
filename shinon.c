@@ -1,4 +1,3 @@
-
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xos.h>
@@ -18,16 +17,12 @@
 
 #include "menu.h"
 #include "sofd/libsofd.h"
+#include "miniaudio/miniaudio.h"
+#include "audio/audio.h"
 
-
-
-
-// TODO: clean up main(), create proper menu logic
-//       add the different buttons (play, pause, etc)
-//       add directory handling + text scrolling
-//       add volume bar & scrolling text on top
-//       then work on libav parts
-
+// gcc -Wall -Wextra -Wno-unused-variable -std=gnu99 -D HAVE_X11 \
+// -lX11 -lXext -lm -lXpm -lpthread -o menu \
+// menu.c miniaudio/miniaudio.c audio/audio.c sofd/libsofd.c shinon.c 
 
 static int screen;
 static int d_depth;
@@ -165,6 +160,26 @@ void change_menu_color(_Bool enter, Display *disp, Window event_win, int current
     );
 }
 
+static int fib_filter_movie_filename (const char *name) {
+	const int l3 = strlen(name) - 3;
+	const int l4 = l3 - 1;
+	const int l5 = l4 - 1;
+
+    if (
+        ((l4 > 0 ) && (
+            !strcasecmp(&name[l4], ".mp2") || 
+            !strcasecmp(&name[l4], ".mp3") || 
+            !strcasecmp(&name[l4], ".ogg") || 
+            !strcasecmp(&name[l4], ".wav")
+        )) || ((l5 > 0) && (
+            !strcasecmp(&name[l5], ".flac")
+        ))
+    ) {
+        return 1;
+    }
+	return 0;
+}
+
 #if 0
 void handle_label_actions(void) {
 
@@ -173,7 +188,10 @@ void handle_label_actions(void) {
 
 int main() {
     Display *disp;
-    disp = XOpenDisplay("");
+    if ((disp = XOpenDisplay("")) == NULL) {
+        fprintf(stderr, "Could not open display\n");
+        return -1;
+    }
     Base_window base_win = {
         .win_name = "Shinon", 
         .icon_name = "Sh",
@@ -242,9 +260,11 @@ int main() {
     _Bool mapped = 0x0;
     int current_label = 0;
 
-    x_fib_cfg_filter_callback(NULL);
+    x_fib_cfg_filter_callback(fib_filter_movie_filename);
     x_fib_configure(1, "Open File");
     x_fib_load_recent("/tmp/sofd.recent");
+
+    char *fn = NULL;
 
     for (;;) {
         while (XPending(disp)) {
@@ -252,10 +272,11 @@ int main() {
 
             if (x_fib_handle_events (disp, &event)) {
 				if (x_fib_status() > 0) {
-					char *fn = x_fib_filename();
-					printf ("OPEN '%s'\n", fn);
+					fn = x_fib_filename();
+                    play_file(fn);
+					// printf ("OPEN '%s'\n", fn);
 					x_fib_add_recent(fn, time(NULL));
-					free(fn);
+
 				}
 			} else {
 
@@ -279,8 +300,9 @@ int main() {
                             goto end;
                         } if (labels[current_label].action == OPEN_DIR) {
                             x_fib_show(disp, 0, 300, 300);
+                        } else {
+                            XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
                         }
-                        XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
                     } 
                     if (base_win.win == event.xbutton.window) {
                         if (mapped) unmap_labels(disp);
@@ -304,16 +326,17 @@ int main() {
         }
 
         }
-        if (x_fib_status() > 0) {
-            break;
-		}
+
     }
 
-
 end:
-    x_fib_close (disp);
-	x_fib_save_recent ("/tmp/sofd.recent");
-	x_fib_free_recent ();
+    x_fib_close(disp);
+	x_fib_save_recent("/tmp/sofd.recent");
+	x_fib_free_recent();
+
+    uninit_engine();
+
+    free(fn);
 
     for (size_t i = 0; i < 5; i++) {
         XUnmapWindow(disp, labels[i].win);
