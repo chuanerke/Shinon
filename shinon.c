@@ -26,6 +26,16 @@
 // -lX11 -lXext -lm -lXpm -lpthread -o menu \
 // menu.c miniaudio/miniaudio.c audio/audio.c sofd/libsofd.c shinon.c 
 
+/*
+    TODO: 
+        Cut title string directory 
+        Add animation logic to new functions
+        Fix memory leaks / error-handling
+        Create playlist/directory in bottom part with scrollbar 
+        Have drag and drop of files as well
+        Play/Stop/etc buttons and structures.
+*/
+
 static int screen;
 static int d_depth;
 static XpmAttributes xpm_attr;
@@ -107,8 +117,6 @@ struct Window_specs tb_specs = {
 
 Titlebar titlebar;
 
-
-
 static size_t label_num = 5;
 Label labels[5] = {
     {.win = 0, .action = OPEN_DIR, .text = "File", .sub_win = 0},
@@ -123,7 +131,6 @@ struct Label_Colors l_colors = {
     {0x224eb7, 0xffffff}
 };
 struct Color_Pairs tb_colors = {0xcab49d, 0x62584c};
-
 
 void change_menu_color(_Bool enter, Display *disp, int current_label) {
     struct Color_Pairs *ch_colors = &l_colors.normal + enter;
@@ -224,7 +231,6 @@ void create_base_win(Display *disp, Base_window *b_win) {
     XSetWMName(disp, b_win->win, &win_name);
     XStringListToTextProperty(&(b_win->icon_name), 1, &icon_name);
     XSetWMIconName(disp, b_win->win, &icon_name);
-
 }
 
 void set_hints(Display *disp, Window win, uint16_t win_width, uint16_t win_height) {
@@ -298,7 +304,6 @@ void sh_cleanup(Display *disp, char *fn, Window base_win) {
     XUnmapWindow(disp, base_win);
     XDestroyWindow(disp, base_win);
     XCloseDisplay(disp);
-
 }
 
 void handle_label_actions(Display *disp, char *fn, Window base_win, int current_label) {
@@ -316,7 +321,6 @@ void handle_label_actions(Display *disp, char *fn, Window base_win, int current_
         XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
     }
 }
-
 
 void init_titlebar(Display *disp, Window root_win, char *given_text) {
     int screen = DefaultScreen(disp);
@@ -349,7 +353,7 @@ void init_titlebar(Display *disp, Window root_win, char *given_text) {
     XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
 }
 
-void anim_poll(Display *disp) {
+void anim_poll(void) {
     // int fd_ret[];
     // int count_ret;
     // XInternalConnectionNumbers(disp, &fd_ret, &count_ret);
@@ -362,10 +366,38 @@ void anim_poll(Display *disp) {
 }
 
 _Bool calc_titlebar_ticker(void) {
+    // 4 5 (uneven?)
     if (tb_ticker++ >> 4 & 0x1) {
         return True;
     }
     return False;
+}
+
+char *rev_string(char *to_rev) {
+    char temp, *src, *dest;
+    size_t len;
+
+    if (to_rev != NULL) {
+        len = strlen(to_rev);
+        if (len > 1) {
+            src = to_rev;
+            dest = src + len - 1;
+            while (src < dest) {
+                temp = *src;
+                *src++ = *dest;
+                *dest-- = temp;
+            }
+        }
+    }
+    return to_rev;
+}
+
+void circular_text(char **temp_char) {
+    char *n_str = malloc(sizeof(char) * (titlebar.text_len+1));
+    n_str = strcpy(n_str, titlebar.text + 1);
+    n_str = strcat(n_str, *temp_char);
+    *temp_char[0] = n_str[0];
+    titlebar.text = n_str;
 }
 
 int main() {
@@ -426,6 +458,7 @@ int main() {
     _Bool mapped = 0x0;
     int current_label = 0;
 
+    // implement circular buffer instead?
     char *temp_char = malloc(sizeof(char) * 2);
     temp_char[0] = titlebar.text[0];
     temp_char[1] = '\0';
@@ -436,17 +469,12 @@ int main() {
     for (;;) {
         XFillRectangle(disp, titlebar.buffer, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
         XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
-        XCopyArea(disp, titlebar.buffer, titlebar.win, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height, 0, 0);
         
         if (change != calc_titlebar_ticker()) {
             change ^= 0x1;
-            char *n_str = malloc(sizeof(char) * (titlebar.text_len+1));
-            n_str = strcpy(n_str, ++titlebar.text);
-            n_str = strcat(n_str, temp_char);
-            temp_char[0] = n_str[0];
-            --titlebar.text;
-            titlebar.text = n_str;
+            circular_text(&temp_char);
             printf("%s\n", titlebar.text);
+            XCopyArea(disp, titlebar.buffer, titlebar.win, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height, 0, 0);
         }
 
         while (XPending(disp)) {
@@ -454,13 +482,36 @@ int main() {
 
             if (x_fib_handle_events(disp, &event)) {
 				if (x_fib_status() > 0) {
+                    // TODO: string can be smaller than window width, 
+                    // leading to circular anim only in left side portion
 					fn = x_fib_filename();
                     init_file(fn);
+                    _Bool add_str = True;
+                    char *buf_str = malloc(sizeof(char) * (strlen(fn) + 1));
+                    size_t x = 0;
+                    size_t act_len = 0;
+                    for (size_t i = strlen(fn) - 1; add_str; --i) {
+                        if (fn[i] == '/') {
+                            add_str = False;
+                        } else {
+                            buf_str[x] = fn[i];
+                            x++;
+                        }
+                    }
 
-                    titlebar.text = realloc(titlebar.text, sizeof(fn));
-                    titlebar.text = fn;
+                    buf_str[x] = '\0';
+                    buf_str = rev_string(buf_str);
+                    // buf_str = realloc(buf_str, sizeof(char) * (act_len+1));
+                    printf("%d\n", strlen(buf_str));
+                    titlebar.text = realloc(titlebar.text, sizeof(char) * (strlen(buf_str) + 1));
+                    titlebar.text = buf_str;
                     titlebar.text_len = strlen(titlebar.text);
-					// printf ("OPEN '%s'\n", fn);
+                    temp_char[0] = titlebar.text[0];
+                    // fixed? maybe change
+                    // nevermind makes no diff 
+                    // (issue is first char at end at start)
+                    // change ^= 0x1;
+
                     tb_ticker = 0;
 					x_fib_add_recent(fn, time(NULL));
 				}
@@ -472,7 +523,6 @@ int main() {
                     XSetClipOrigin(disp, gc, 0, 0);
                     XCopyArea(disp, p_main, base_win.win, gc, 0, 0, 275, 348, 0, 0);
                     XCopyArea(disp, p_top_button, button_win, gc, 0, 0, 15, 14, 0, 0);
-
                 }
                 break;
             case ButtonPress:
@@ -509,9 +559,8 @@ int main() {
                 break;
             }
         }
-        anim_poll(disp);
+        anim_poll();
     }
-
-
+    
     return 0;
 }
