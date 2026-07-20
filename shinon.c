@@ -38,6 +38,8 @@ static XpmAttributes xpm_attr;
 #define TB_X_DIS 111
 #define TB_Y_DIS 27
 
+static uint32_t tb_ticker = 0;
+
 typedef enum {
     REG,
     OPEN_DIR,
@@ -347,12 +349,23 @@ void init_titlebar(Display *disp, Window root_win, char *given_text) {
     XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
 }
 
-void anim_poll(void) {
+void anim_poll(Display *disp) {
+    // int fd_ret[];
+    // int count_ret;
+    // XInternalConnectionNumbers(disp, &fd_ret, &count_ret);
+    // struct pollfd ufd = malloc(sizeof(struct pollfd) * count_ret);
     struct pollfd ufd;
+    // int fd = XConnectionNumber(disp);
     ufd.fd = -1;
     ufd.events = POLLIN;
+    poll(&ufd, 1, 5);
+}
 
-    poll(&ufd, 1, 100);
+_Bool calc_titlebar_ticker(void) {
+    if (tb_ticker++ >> 4 & 0x1) {
+        return True;
+    }
+    return False;
 }
 
 int main() {
@@ -398,7 +411,6 @@ int main() {
     char *title = "My Way (2008 Remastered)...";
     init_titlebar(disp, base_win.win, title);
 
-
     XSetClipOrigin(disp, gc, 0, 0);
     XMapWindow(disp, button_win);
     XMapWindow(disp, base_win.win);
@@ -418,25 +430,29 @@ int main() {
     temp_char[0] = titlebar.text[0];
     temp_char[1] = '\0';
 
+    _Bool change = False;
+
     XEvent event;
     for (;;) {
-
         XFillRectangle(disp, titlebar.buffer, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
         XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
         XCopyArea(disp, titlebar.buffer, titlebar.win, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height, 0, 0);
-
-        char *n_str = malloc(sizeof(char) * (titlebar.text_len+1));
-        n_str = strcpy(n_str, ++titlebar.text);
-        n_str = strcat(n_str, temp_char);
-        temp_char[0] = n_str[0];
-        --titlebar.text;
-        titlebar.text = n_str;
-        printf("%s\n", titlebar.text);
+        
+        if (change != calc_titlebar_ticker()) {
+            change ^= 0x1;
+            char *n_str = malloc(sizeof(char) * (titlebar.text_len+1));
+            n_str = strcpy(n_str, ++titlebar.text);
+            n_str = strcat(n_str, temp_char);
+            temp_char[0] = n_str[0];
+            --titlebar.text;
+            titlebar.text = n_str;
+            printf("%s\n", titlebar.text);
+        }
 
         while (XPending(disp)) {
             XNextEvent(disp, &event);
 
-            if (x_fib_handle_events (disp, &event)) {
+            if (x_fib_handle_events(disp, &event)) {
 				if (x_fib_status() > 0) {
 					fn = x_fib_filename();
                     init_file(fn);
@@ -445,8 +461,8 @@ int main() {
                     titlebar.text = fn;
                     titlebar.text_len = strlen(titlebar.text);
 					// printf ("OPEN '%s'\n", fn);
+                    tb_ticker = 0;
 					x_fib_add_recent(fn, time(NULL));
-
 				}
 			}
 
@@ -493,7 +509,7 @@ int main() {
                 break;
             }
         }
-        anim_poll();
+        anim_poll(disp);
     }
 
 
