@@ -2,25 +2,11 @@
 
 #include <stdio.h>
 
-static ma_engine engine;
-
 static ma_result result;
 static ma_decoder decoder;
 static ma_device_config device_config;
 static ma_device device;
 
-void play_file(char *audio_file) {
-    ma_result result;
-    ma_sound sound;
-
-    result = ma_engine_init(NULL, &engine);
-    if (result != MA_SUCCESS) {
-        fprintf(stderr, "Engine init unsuccessful\n");
-    }
-    ma_engine_play_sound(&engine, audio_file, NULL);
-    // ma_sound_init_from_file(&engine, audio_file, 0, NULL, NULL, &sound);
-    // ma_engine_uninit(&engine);
-}
 
 void uninit_data(void) {
     ma_device_uninit(&device);
@@ -64,7 +50,6 @@ void init_file(char *audio_file) {
         ma_decoder_uninit(&decoder);
         return;
     }
-
 }
 
 

@@ -24,27 +24,23 @@
 
 // gcc -Wall -Wextra -Wno-unused-variable -std=gnu99 -D HAVE_X11 \
 // -lX11 -lXext -lm -lXpm -lpthread -o menu \
-// menu.c miniaudio/miniaudio.c audio/audio.c sofd/libsofd.c shinon.c 
+// miniaudio/miniaudio.c audio/audio.c sofd/libsofd.c shinon.c 
 
 /*
     TODO: 
-        Cut title string directory 
-        Add animation logic to new functions
-        Fix memory leaks / error-handling
         Create playlist/directory in bottom part with scrollbar 
+        Create playlist file read/write file
         Have drag and drop of files as well
-        Play/Stop/etc buttons and structures.
 */
 
 #define list_append(xs, x)\
     do {\
-        if (xs->count >= xs->capacity) {\
-            if (xs->capacity == 0) xs->capacity = 10; else xs->capacity *= 2;\
-            xs->songs = realloc(xs->songs, xs->capacity*(sizeof(*xs.songs)));\
+        if (xs.count >= xs.capacity) {\
+            if (xs.capacity == 0) xs.capacity = 10; else xs.capacity *= 2;\
+            xs.songs = realloc(xs.songs, xs.capacity*(sizeof(*xs.songs)));\
         }\
-        xs->songs[xs->count++] = x;\
+        xs.songs[xs.count++] = x;\
     } while(0)
-
 
 static int screen;
 static int d_depth;
@@ -58,16 +54,21 @@ static XpmAttributes xpm_attr;
 
 #define TB_WIDTH 154
 #define TB_HEIGHT 7
+
 #define TB_X_DIS 111
 #define TB_Y_DIS 27
 
 #define PL_WIDTH 243
 #define PL_HEIGHT 52
-#define PL_X_DIS 12
+
+#define PL_X_DIS 14
 #define PL_Y_DIS 255
 
 #define PL_TIME_DIS 221
 #define SC_X_DIS 260
+
+#define TB_DEF_LEN 20
+
 
 static uint32_t tb_ticker = 0;
 
@@ -150,17 +151,14 @@ typedef struct {
     Pixmap mask;
 } Button;
 
-typedef enum {
-    NPLAY,
-    PLAY,
-    HIGHLIGHT
-} S_Status;
-
 typedef struct {
     const char *link;
     const char *name;
-    // needs song tech. info too
-    S_Status status;
+#if 0
+    const char *type;
+    void *metadata;
+#endif
+    uint8_t flags;
 } Song;
 
 typedef struct {
@@ -169,44 +167,31 @@ typedef struct {
     Song *songs;
 } Playlist;
 
+static Playlist def_pl = {.count = 0, .capacity = 0};
+// memset(&default_pl, 0, sizeof(Playlist));
 
 typedef struct {
-    struct Window_specs specs;
-    Window win;
     GC main_gc;
     GC text_gc;
-    Song current_song;
-    Pixmap map;
-} Song_win;
-
+} SGC;
 
 typedef struct {
     struct Window_specs specs;
     Song_colors colors;
     Window win;
-    GC gc;
+    SGC gc;
     Playlist *curr_playlist;
-    Song_win s_win[4];
+    Pixmap buffer;
 } Playlist_editor;
 
+static Playlist_editor pl_editor = {
+    .colors = (Song_colors) {{0xffffff, 0x1d1d1d}, {0x224eb7, 0xffffff}, 0xffffff}
+};
 
 #if 0
-Playlist_editor pl_editor;
-
-void init_pl_editor(Display *disp, Window root_win) {
-    XSetWindowAttributes attr;
-    attr.
-    struct Window_specs temp_specs = {
-        PL_WIDTH, PL_HEIGHT,
-        PL_X_DIS, PL_Y_DIS,
-        0, DefaultDepth(disp, screen),
-    }
-}
-
 void read_playlist_from_file();
 void write_playlist_to_file();
 #endif
-
 
 Button button;
 Titlebar titlebar;
@@ -214,7 +199,7 @@ Titlebar titlebar;
 static size_t label_num = 5;
 Label labels[5] = {
     {.win = 0, .action = OPEN_DIR, .text = "File", .sub_win = 0},
-    {.win = 0, .action = REG, .text = "World", .sub_win = 0},
+    {.win = 0, .action = REG, .text = "Playlist", .sub_win = 0},
     {.win = 0, .action = REG, .text = "Menu",  .sub_win = 0},
     {.win = 0, .action = REG, .text = "Made",  .sub_win = 0},
     {.win = 0, .action = EXIT, .text = "Exit",  .sub_win = 0}
@@ -257,8 +242,6 @@ void init_label_gc(Display *disp) {
 }
 
 Window create_label_win(Display *disp, Window base_win, XSetWindowAttributes attr, unsigned long mask, int init_x, int init_y) {
-    int screen = DefaultScreen(disp);
-
     Window l_win = XCreateWindow(
         disp, base_win, 
         init_x, init_y, 
@@ -269,21 +252,6 @@ Window create_label_win(Display *disp, Window base_win, XSetWindowAttributes att
     );
     
     return l_win;
-}
-
-void map_labels(Display *disp) {
-    for (size_t i = 0; i < label_num; i++) {
-        XMapWindow(disp, labels[i].win);
-        XClearWindow(disp, labels[i].win);
-        XDrawImageString(disp, labels[i].win, labels[i].gc, 2, 14, labels[i].text, strlen(labels[i].text));
-    }   
-}
-
-void unmap_labels(Display *disp) {
-    for (size_t i = 0; i < label_num; i++) {
-        XClearWindow(disp, labels[i].win);
-        XUnmapWindow(disp, labels[i].win);
-    }   
 }
 
 void init_labels(Display *disp, Window base_win, uint16_t top_pos) {
@@ -302,8 +270,29 @@ void init_labels(Display *disp, Window base_win, uint16_t top_pos) {
     init_label_gc(disp);
 }
 
+void map_labels(Display *disp) {
+    for (size_t i = 0; i < label_num; i++) {
+        XMapWindow(disp, labels[i].win);
+        XClearWindow(disp, labels[i].win);
+        XDrawImageString(disp, labels[i].win, labels[i].gc, 2, 14, labels[i].text, strlen(labels[i].text));
+    }   
+}
+
+void unmap_labels(Display *disp) {
+    for (size_t i = 0; i < label_num; i++) {
+        XClearWindow(disp, labels[i].win);
+        XUnmapWindow(disp, labels[i].win);
+    }   
+}
+
+void redraw_labels(Display *disp) {
+    for (size_t i = 0; i < label_num; i++) {
+        XClearWindow(disp, labels[i].win);
+        XDrawImageString(disp, labels[i].win, labels[i].gc, 2, 14, labels[i].text, strlen(labels[i].text));
+    }
+}
+
 void create_base_win(Display *disp, Base_window *b_win) {
-    screen = DefaultScreen(disp);
     unsigned long temp_mask;
 
     d_depth = DefaultDepth(disp, screen);
@@ -382,6 +371,7 @@ static int fib_filter_audio_filename(const char *name) {
 	return 0;
 }
 
+
 void sh_cleanup(Display *disp, char *fn, Window base_win) {
     x_fib_close(disp);
 	x_fib_save_recent("/tmp/sofd.recent");
@@ -398,11 +388,14 @@ void sh_cleanup(Display *disp, char *fn, Window base_win) {
 
     XUnmapWindow(disp, button.win);
     XUnmapWindow(disp, titlebar.win);
+    XUnmapWindow(disp, pl_editor.win);
     XUnmapWindow(disp, base_win);
 
     XDestroyWindow(disp, button.win);
     XDestroyWindow(disp, titlebar.win);
+    XDestroyWindow(disp, pl_editor.win);
     XDestroyWindow(disp, base_win);
+    
     XCloseDisplay(disp);
 }
 
@@ -423,7 +416,6 @@ void handle_label_actions(Display *disp, char *fn, Window base_win, int current_
 }
 
 void init_titlebar(Display *disp, Window root_win, char *given_text) {
-    int screen = DefaultScreen(disp);
     tb_specs.depth = DefaultDepth(disp, screen);
     titlebar.text = given_text;
     titlebar.text_len = strlen(given_text);
@@ -451,6 +443,57 @@ void init_titlebar(Display *disp, Window root_win, char *given_text) {
     XFillRectangle(disp, titlebar.buffer, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
 
     XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
+}
+
+// SGC nrm, hl;
+// SGC pl, hlp;
+
+// SGC *c_gcs[4] = {
+//     &nrm, &hl,
+//     &pl, &hlp
+// }
+
+// void set_c_gs() {
+
+// }
+
+void init_sgc(Display *disp, struct Color_Pairs colors, Window root_win, Window main_win, SGC *gc) {
+    unsigned long value_mask = GCForeground | GCBackground | GCFillStyle;
+    XGCValues *values = malloc(sizeof(XGCValues));
+    values->foreground = colors.fg;
+    values->background = colors.bg;
+    values->fill_style = FillSolid;
+
+    gc->main_gc = XCreateGC(disp, main_win, value_mask, values);
+    gc->text_gc = XCreateGC(disp, root_win, value_mask, values);
+
+    free(values);
+}
+
+void init_pl_editor(Display *disp, Window root_win) {
+    XSetWindowAttributes attr;
+    memset(&attr, 0, sizeof(attr));
+    attr.border_pixel = 0x0;
+    attr.background_pixel = pl_editor.colors.normal.bg;
+    // enter notify changes color of menu labels
+    attr.event_mask = ButtonPressMask | ExposureMask;
+
+    struct Window_specs temp_specs = {
+        PL_WIDTH, PL_HEIGHT,
+        PL_X_DIS, PL_Y_DIS,
+        0, DefaultDepth(disp, screen),
+        attr
+    };
+    pl_editor.specs = temp_specs;
+
+    pl_editor.win = create_win_from_specs(disp, root_win, pl_editor.specs);
+    init_sgc(disp, pl_editor.colors.normal, root_win, pl_editor.win, &pl_editor.gc);
+    // pl_editor.gc = *nrm;
+
+    pl_editor.curr_playlist = &def_pl;
+
+    pl_editor.buffer = XCreatePixmap(disp, pl_editor.win, pl_editor.specs.win_width, pl_editor.specs.win_height, pl_editor.specs.depth);    
+    XFillRectangle(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
 }
 
 void anim_poll(void) {
@@ -487,6 +530,25 @@ char *rev_string(char *to_rev) {
     return to_rev;
 }
 
+char *get_song_title(char *link) {
+    _Bool add_str = True;
+    char *buf_str = malloc(sizeof(char) * (strlen(link) + 1));
+    size_t x = 0;
+    for (size_t i = strlen(link) - 1; add_str; --i) {
+        if (link[i] == '/') {
+            add_str = False;
+        } else {
+            buf_str[x] = link[i];
+            x++;
+        }
+    }
+    buf_str[x] = '\0';
+    buf_str = rev_string(buf_str);
+    return buf_str;
+}
+
+#define create_song(link) (Song) {link, get_song_title(link), 0}
+
 void circular_text(char **temp_char) {
     char *n_str = malloc(sizeof(char) * (titlebar.text_len+1));
     n_str = strcpy(n_str, titlebar.text + 1);
@@ -496,7 +558,6 @@ void circular_text(char **temp_char) {
 }
 
 void init_button(Display *disp, Window base_win) {
-    int screen = DefaultScreen(disp); // make it a global already ffs
     XSetWindowAttributes button_attr;
     button_attr.border_pixel = 0x0;
     button_attr.background_pixel = 0xFFFFFF;
@@ -508,8 +569,6 @@ void init_button(Display *disp, Window base_win) {
     int status = XpmCreatePixmapFromData(disp, button.win, xpm_button, &button.map, &button.mask, &xpm_attr);
     assert(!status);
 }
-
-
 
 int main() {
     Display *disp;
@@ -546,12 +605,14 @@ int main() {
     char *title = "My Way (2008 Remastered)...";
 
     init_titlebar(disp, base_win.win, title);
+    init_pl_editor(disp, base_win.win);
 
     XSetClipOrigin(disp, gc, 0, 0);
     XMapWindow(disp, button.win);
 
     XMapWindow(disp, base_win.win);
     XMapWindow(disp, titlebar.win);
+    XMapWindow(disp, pl_editor.win);
 
     XCopyArea(disp, titlebar.buffer, titlebar.win, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height, 0, 0);
 
@@ -569,6 +630,8 @@ int main() {
     temp_char[1] = '\0';
 
     _Bool change = False;
+    _Bool playing = False;
+    _Bool added = False;
     XEvent event;
     for (;;) {
         XFillRectangle(disp, titlebar.buffer, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
@@ -576,44 +639,50 @@ int main() {
         
         if (change != calc_titlebar_ticker()) {
             change ^= 0x1;
-            circular_text(&temp_char);
-            printf("%s\n", titlebar.text);
+            if (titlebar.text_len >= TB_DEF_LEN) circular_text(&temp_char);
+            // printf("%s\n", titlebar.text);
             XCopyArea(disp, titlebar.buffer, titlebar.win, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height, 0, 0);
         }
 
         while (XPending(disp)) {
             XNextEvent(disp, &event);
-
             if (x_fib_handle_events(disp, &event)) {
 				if (x_fib_status() > 0) {
                     // TODO: string can be smaller than window width, 
                     // leading to circular anim only in left side portion
 					fn = x_fib_filename();
+                    if (playing) 
+                        uninit_data(); 
+                    else 
+                        playing = True;
                     init_file(fn);
-                    _Bool add_str = True;
-                    char *buf_str = malloc(sizeof(char) * (strlen(fn) + 1));
-                    size_t x = 0;
-                    size_t act_len = 0;
-                    for (size_t i = strlen(fn) - 1; add_str; --i) {
-                        if (fn[i] == '/') {
-                            add_str = False;
+                    char *buf_str = get_song_title(fn);
+                    Song song = create_song(fn);
+                    printf("%s\n", song.name);
+                    // printf("%s\n", song.name);
+                    list_append(def_pl, song);
+                    XFillRectangle(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 0, pl_editor.specs.win_width, pl_editor.specs.win_height);
+                    for (size_t i = 0; i < def_pl.count; i++) {
+                        XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+1), pl_editor.curr_playlist->songs[i].name, strlen(pl_editor.curr_playlist->songs[i].name));
+                    }
+                    added = True;
+                    XCopyArea(
+                        disp, pl_editor.buffer, pl_editor.win, 
+                        pl_editor.gc.main_gc, 0, 0, 
+                        pl_editor.specs.win_width, pl_editor.specs.win_height, 0, 0
+                    );
+                    if (titlebar.text_len < strlen(buf_str)) {
+                        char *tmp;
+                        if ((tmp = realloc(titlebar.text, sizeof(*buf_str) * (strlen(buf_str) + 1)))) {
+                            titlebar.text = tmp;
                         } else {
-                            buf_str[x] = fn[i];
-                            x++;
+                            perror("realloc");
+                            return -1;
                         }
                     }
-                    buf_str[x] = '\0';
-                    buf_str = rev_string(buf_str);
-                    // buf_str = realloc(buf_str, sizeof(char) * (act_len+1));
-                    printf("%d\n", strlen(buf_str));
-                    titlebar.text = realloc(titlebar.text, sizeof(char) * (strlen(buf_str) + 1));
-                    titlebar.text = buf_str;
+                    strcpy(titlebar.text, buf_str);
                     titlebar.text_len = strlen(titlebar.text);
                     temp_char[0] = titlebar.text[0];
-                    // fixed? maybe change
-                    // nevermind makes no diff 
-                    // (issue is first char at end at start)
-                    // change ^= 0x1;
 
                     tb_ticker = 0;
 					x_fib_add_recent(fn, time(NULL));
@@ -626,6 +695,16 @@ int main() {
                     XSetClipOrigin(disp, gc, 0, 0);
                     XCopyArea(disp, p_main, base_win.win, gc, 0, 0, 275, 348, 0, 0);
                     XCopyArea(disp, button.map, button.win, gc, 0, 0, 15, 14, 0, 0);
+                    if (added) {
+                        XCopyArea(
+                            disp, pl_editor.buffer, pl_editor.win, 
+                            pl_editor.gc.main_gc, 0, 0, 
+                            pl_editor.specs.win_width, pl_editor.specs.win_height, 0, 0
+                        );
+                    }
+                    if (mapped) {
+                        redraw_labels(disp);
+                    }
                 }
                 break;
             case ButtonPress:
@@ -657,6 +736,7 @@ int main() {
                 change_menu_color(True, disp, current_label);
                 break;
             case LeaveNotify:
+                // if (event.xcrossing.root == )
                 change_menu_color(False, disp, current_label);
                 break;
             }
