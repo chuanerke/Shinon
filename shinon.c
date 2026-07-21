@@ -36,6 +36,16 @@
         Play/Stop/etc buttons and structures.
 */
 
+#define list_append(xs, x)\
+    do {\
+        if (xs->count >= xs->capacity) {\
+            if (xs->capacity == 0) xs->capacity = 10; else xs->capacity *= 2;\
+            xs->songs = realloc(xs->songs, xs->capacity*(sizeof(*xs.songs)));\
+        }\
+        xs->songs[xs->count++] = x;\
+    } while(0)
+
+
 static int screen;
 static int d_depth;
 static XpmAttributes xpm_attr;
@@ -43,10 +53,21 @@ static XpmAttributes xpm_attr;
 #define LABEL_WIDTH 90
 #define LABEL_HEIGHT 24
 
+#define BUTTON_WIDTH 15
+#define BUTTON_HEIGHT 14
+
 #define TB_WIDTH 154
 #define TB_HEIGHT 7
 #define TB_X_DIS 111
 #define TB_Y_DIS 27
+
+#define PL_WIDTH 243
+#define PL_HEIGHT 52
+#define PL_X_DIS 12
+#define PL_Y_DIS 255
+
+#define PL_TIME_DIS 221
+#define SC_X_DIS 260
 
 static uint32_t tb_ticker = 0;
 
@@ -74,6 +95,12 @@ struct Label_Colors {
     struct Color_Pairs normal;
     struct Color_Pairs highlight;
 };
+
+typedef struct {
+    struct Color_Pairs normal;
+    struct Color_Pairs highlight;
+    int play_fg;
+} Song_colors;
 
 typedef struct {
     char *win_name;
@@ -109,12 +136,79 @@ typedef struct {
     Pixmap buffer;
 } Titlebar;
 
+
 struct Window_specs tb_specs = {
     TB_WIDTH, TB_HEIGHT,
     TB_X_DIS, TB_Y_DIS,
     0, 0, 0 
 };
 
+typedef struct {
+    struct Window_specs specs;
+    Window win;
+    Pixmap map;
+    Pixmap mask;
+} Button;
+
+typedef enum {
+    NPLAY,
+    PLAY,
+    HIGHLIGHT
+} S_Status;
+
+typedef struct {
+    const char *link;
+    const char *name;
+    // needs song tech. info too
+    S_Status status;
+} Song;
+
+typedef struct {
+    uint16_t count;
+    uint16_t capacity;
+    Song *songs;
+} Playlist;
+
+
+typedef struct {
+    struct Window_specs specs;
+    Window win;
+    GC main_gc;
+    GC text_gc;
+    Song current_song;
+    Pixmap map;
+} Song_win;
+
+
+typedef struct {
+    struct Window_specs specs;
+    Song_colors colors;
+    Window win;
+    GC gc;
+    Playlist *curr_playlist;
+    Song_win s_win[4];
+} Playlist_editor;
+
+
+#if 0
+Playlist_editor pl_editor;
+
+void init_pl_editor(Display *disp, Window root_win) {
+    XSetWindowAttributes attr;
+    attr.
+    struct Window_specs temp_specs = {
+        PL_WIDTH, PL_HEIGHT,
+        PL_X_DIS, PL_Y_DIS,
+        0, DefaultDepth(disp, screen),
+    }
+}
+
+void read_playlist_from_file();
+void write_playlist_to_file();
+#endif
+
+
+Button button;
 Titlebar titlebar;
 
 static size_t label_num = 5;
@@ -301,7 +395,13 @@ void sh_cleanup(Display *disp, char *fn, Window base_win) {
         XUnmapWindow(disp, labels[i].win);
         XDestroyWindow(disp, labels[i].win);
     }
+
+    XUnmapWindow(disp, button.win);
+    XUnmapWindow(disp, titlebar.win);
     XUnmapWindow(disp, base_win);
+
+    XDestroyWindow(disp, button.win);
+    XDestroyWindow(disp, titlebar.win);
     XDestroyWindow(disp, base_win);
     XCloseDisplay(disp);
 }
@@ -354,12 +454,7 @@ void init_titlebar(Display *disp, Window root_win, char *given_text) {
 }
 
 void anim_poll(void) {
-    // int fd_ret[];
-    // int count_ret;
-    // XInternalConnectionNumbers(disp, &fd_ret, &count_ret);
-    // struct pollfd ufd = malloc(sizeof(struct pollfd) * count_ret);
     struct pollfd ufd;
-    // int fd = XConnectionNumber(disp);
     ufd.fd = -1;
     ufd.events = POLLIN;
     poll(&ufd, 1, 5);
@@ -400,6 +495,22 @@ void circular_text(char **temp_char) {
     titlebar.text = n_str;
 }
 
+void init_button(Display *disp, Window base_win) {
+    int screen = DefaultScreen(disp); // make it a global already ffs
+    XSetWindowAttributes button_attr;
+    button_attr.border_pixel = 0x0;
+    button_attr.background_pixel = 0xFFFFFF;
+    button_attr.event_mask = ButtonPressMask | ExposureMask;
+    struct Window_specs t_specs = {BUTTON_WIDTH, BUTTON_HEIGHT, 0, 0, 0, DefaultDepth(disp, screen), button_attr};
+    button.specs = t_specs;
+    button.win = create_win_from_specs(disp, base_win, button.specs);
+
+    int status = XpmCreatePixmapFromData(disp, button.win, xpm_button, &button.map, &button.mask, &xpm_attr);
+    assert(!status);
+}
+
+
+
 int main() {
     Display *disp;
     if ((disp = XOpenDisplay("")) == NULL) {
@@ -427,24 +538,18 @@ int main() {
     xpm_attr.valuemask = XpmColorKey | XpmColorTable;
     Pixmap p_main, main_mask;
     int status = XpmCreatePixmapFromData(disp, base_win.win, xpm_main, &p_main, &main_mask, &xpm_attr);
-    assert(status == 0);
+    assert(!status);
 
-    XSetWindowAttributes button_attr;
-    button_attr.border_pixel = 0x0;
-    button_attr.background_pixel = 0xFFFFFF;
-    button_attr.event_mask = ButtonPressMask | ExposureMask;
-    struct Window_specs button = {15, 14, 0, 0, 0, DefaultDepth(disp, screen), button_attr};
-    Window button_win = create_win_from_specs(disp, base_win.win, button);
+    init_button(disp, base_win.win);
 
-    Pixmap p_top_button, top_button_mask;
-    status = XpmCreatePixmapFromData(disp, button_win, xpm_button, &p_top_button, &top_button_mask, &xpm_attr);
-
-    init_labels(disp, base_win.win, button.win_width);
+    init_labels(disp, base_win.win, button.specs.win_width);
     char *title = "My Way (2008 Remastered)...";
+
     init_titlebar(disp, base_win.win, title);
 
     XSetClipOrigin(disp, gc, 0, 0);
-    XMapWindow(disp, button_win);
+    XMapWindow(disp, button.win);
+
     XMapWindow(disp, base_win.win);
     XMapWindow(disp, titlebar.win);
 
@@ -464,7 +569,6 @@ int main() {
     temp_char[1] = '\0';
 
     _Bool change = False;
-
     XEvent event;
     for (;;) {
         XFillRectangle(disp, titlebar.buffer, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
@@ -498,7 +602,6 @@ int main() {
                             x++;
                         }
                     }
-
                     buf_str[x] = '\0';
                     buf_str = rev_string(buf_str);
                     // buf_str = realloc(buf_str, sizeof(char) * (act_len+1));
@@ -522,12 +625,12 @@ int main() {
                 if (event.xexpose.count == 0) {
                     XSetClipOrigin(disp, gc, 0, 0);
                     XCopyArea(disp, p_main, base_win.win, gc, 0, 0, 275, 348, 0, 0);
-                    XCopyArea(disp, p_top_button, button_win, gc, 0, 0, 15, 14, 0, 0);
+                    XCopyArea(disp, button.map, button.win, gc, 0, 0, 15, 14, 0, 0);
                 }
                 break;
             case ButtonPress:
                 if (event.xbutton.button == Button1) {
-                    if (button_win == event.xbutton.window) {
+                    if (button.win == event.xbutton.window) {
                         mapped ? unmap_labels(disp) : map_labels(disp);
                         mapped ^= 0x1;
                     } 
@@ -541,7 +644,6 @@ int main() {
                             unmap_labels(disp);
                             mapped ^= 0x1;
                         }
-
                     }
                 }   
                 break;
@@ -561,6 +663,6 @@ int main() {
         }
         anim_poll();
     }
-    
+
     return 0;
 }
