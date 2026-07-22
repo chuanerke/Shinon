@@ -67,8 +67,7 @@ static XpmAttributes xpm_attr;
 #define PL_TIME_DIS 221
 #define SC_X_DIS 260
 
-#define TB_DEF_LEN 20
-
+#define TB_DEF_LEN 25
 
 static uint32_t tb_ticker = 0;
 
@@ -185,7 +184,7 @@ typedef struct {
 } Playlist_editor;
 
 static Playlist_editor pl_editor = {
-    .colors = (Song_colors) {{0xffffff, 0x1d1d1d}, {0x224eb7, 0xffffff}, 0xffffff}
+    .colors = (Song_colors) {{0xc3b9b0, 0x1d1d1d}, {0x224eb7, 0xffffff}, 0xffffff}
 };
 
 #if 0
@@ -445,18 +444,6 @@ void init_titlebar(Display *disp, Window root_win, char *given_text) {
     XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
 }
 
-// SGC nrm, hl;
-// SGC pl, hlp;
-
-// SGC *c_gcs[4] = {
-//     &nrm, &hl,
-//     &pl, &hlp
-// }
-
-// void set_c_gs() {
-
-// }
-
 void init_sgc(Display *disp, struct Color_Pairs colors, Window root_win, Window main_win, SGC *gc) {
     unsigned long value_mask = GCForeground | GCBackground | GCFillStyle;
     XGCValues *values = malloc(sizeof(XGCValues));
@@ -570,6 +557,36 @@ void init_button(Display *disp, Window base_win) {
     assert(!status);
 }
 
+char *conv_sec_print(float f_sec) {
+    int min = f_sec / 60;
+    int sec = f_sec - (60 * min);
+    int c_len = snprintf(NULL, 0, "%02d:%02d", min, sec) + 1;
+    char *to_ret = malloc(c_len);
+    snprintf(to_ret, c_len, "%02d:%02d", min, sec);
+
+    return to_ret;
+} 
+
+float len, cursor;
+char *c_len, *c_cursor;
+
+void draw_pl(Display *disp) {
+    XFillRectangle(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 0, pl_editor.specs.win_width, pl_editor.specs.win_height);
+    size_t i;
+    for (i = 0; i < def_pl.count; i++) {
+        XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+1), pl_editor.curr_playlist->songs[i].name, strlen(pl_editor.curr_playlist->songs[i].name));
+    }
+    c_len = conv_sec_print(len);
+    c_cursor = conv_sec_print(cursor);
+
+    int t_buf_len = snprintf(NULL, 0, "%s - %s", c_cursor, c_len);
+    char *t_buf = malloc(t_buf_len + 1);
+    snprintf(t_buf, t_buf_len + 1, "%s - %s", c_cursor, c_len);
+
+    XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+1), t_buf, t_buf_len);
+    // XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+2), c_cursor, strlen(c_cursor));
+}
+
 int main() {
     Display *disp;
     if ((disp = XOpenDisplay("")) == NULL) {
@@ -600,9 +617,10 @@ int main() {
     assert(!status);
 
     init_button(disp, base_win.win);
-
     init_labels(disp, base_win.win, button.specs.win_width);
-    char *title = "My Way (2008 Remastered)...";
+    // char *title = "My Way (2008 Remastered)...";
+    char *title = malloc(sizeof(*title) * 2);
+    strcpy(title, " ");
 
     init_titlebar(disp, base_win.win, title);
     init_pl_editor(disp, base_win.win);
@@ -625,23 +643,36 @@ int main() {
     int current_label = 0;
 
     // implement circular buffer instead?
-    char *temp_char = malloc(sizeof(char) * 2);
+    char *temp_char = malloc(sizeof(*temp_char) * 2);
     temp_char[0] = titlebar.text[0];
     temp_char[1] = '\0';
 
     _Bool change = False;
     _Bool playing = False;
     _Bool added = False;
+
     XEvent event;
     for (;;) {
         XFillRectangle(disp, titlebar.buffer, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height);
         XDrawImageString(disp, titlebar.buffer, titlebar.string_gc, 0, 7, titlebar.text, titlebar.text_len);
+
+        if (added) {
+            cursor = get_cursor();
+            draw_pl(disp);
+        }
         
         if (change != calc_titlebar_ticker()) {
             change ^= 0x1;
             if (titlebar.text_len >= TB_DEF_LEN) circular_text(&temp_char);
             // printf("%s\n", titlebar.text);
             XCopyArea(disp, titlebar.buffer, titlebar.win, titlebar.gc, 0, 0, tb_specs.win_width, tb_specs.win_height, 0, 0);
+            if (added) {
+                XCopyArea(
+                    disp, pl_editor.buffer, pl_editor.win, 
+                    pl_editor.gc.main_gc, 0, 0, 
+                    pl_editor.specs.win_width, pl_editor.specs.win_height, 0, 0
+                );
+            }
         }
 
         while (XPending(disp)) {
@@ -655,16 +686,17 @@ int main() {
                         uninit_data(); 
                     else 
                         playing = True;
+
                     init_file(fn);
+                    len = get_length();
+                    cursor = get_cursor();
                     char *buf_str = get_song_title(fn);
                     Song song = create_song(fn);
                     printf("%s\n", song.name);
-                    // printf("%s\n", song.name);
+
                     list_append(def_pl, song);
-                    XFillRectangle(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 0, pl_editor.specs.win_width, pl_editor.specs.win_height);
-                    for (size_t i = 0; i < def_pl.count; i++) {
-                        XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+1), pl_editor.curr_playlist->songs[i].name, strlen(pl_editor.curr_playlist->songs[i].name));
-                    }
+                    draw_pl(disp);
+
                     added = True;
                     XCopyArea(
                         disp, pl_editor.buffer, pl_editor.win, 
@@ -672,15 +704,19 @@ int main() {
                         pl_editor.specs.win_width, pl_editor.specs.win_height, 0, 0
                     );
                     if (titlebar.text_len < strlen(buf_str)) {
+                        printf("%d\n", strlen(buf_str));
                         char *tmp;
-                        if ((tmp = realloc(titlebar.text, sizeof(*buf_str) * (strlen(buf_str) + 1)))) {
+                        if ((tmp = realloc(titlebar.text, sizeof(*buf_str) * (strlen(buf_str) + 1))) != NULL) {
                             titlebar.text = tmp;
                         } else {
                             perror("realloc");
                             return -1;
                         }
                     }
+                    // titlebar.text[0] = '\0';
+                    // strncat(titlebar.text, buf_str, strlen(buf_str) - 1);
                     strcpy(titlebar.text, buf_str);
+                    free(buf_str);
                     titlebar.text_len = strlen(titlebar.text);
                     temp_char[0] = titlebar.text[0];
 
