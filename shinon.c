@@ -13,6 +13,7 @@
 #include <assert.h>
 #include <time.h>
 #include <poll.h>
+#include <unistd.h>
 
 
 #include "res/main_2.xpm"
@@ -31,6 +32,29 @@
         Create playlist/directory in bottom part with scrollbar 
         Create playlist file read/write file
         Have drag and drop of files as well
+
+        Create play/pause/stop/volume (+20 -20 db)
+        Make time windows (bottom & top) - top using pixmap maybe
+        Fix all text related issues & add font
+        Fix bottom-part sprite + events
+        Create bottom playlist movement/highlight logic
+        Make back forward song buttons and logic 
+        Create volume bar 
+        Create scroll bar
+        Create seek bar
+        Add drag and drop
+        Create multi-win menu
+        Create playlist file logic
+        Get metadata -> Cover window at right (maybe as new window)
+        Filter, FadeIn, FadeOut, Shuffle, Repeat, Lowpass
+        Create frequency sliders (maybe)
+        Create a cursor
+        Final: 
+            FFT visualization
+            Notifications
+            Small graph of Slider changes
+            Presets
+            Window resizing
 */
 
 #define list_append(xs, x)\
@@ -74,6 +98,7 @@ static uint32_t tb_ticker = 0;
 typedef enum {
     REG,
     OPEN_DIR,
+    URL,
     PARENT,
     EXIT
 } Action;
@@ -197,9 +222,9 @@ Titlebar titlebar;
 
 static size_t label_num = 5;
 Label labels[5] = {
+    {.win = 0, .action = URL, .text = "Shinon", .sub_win = 0},
     {.win = 0, .action = OPEN_DIR, .text = "File", .sub_win = 0},
-    {.win = 0, .action = REG, .text = "Playlist", .sub_win = 0},
-    {.win = 0, .action = REG, .text = "Menu",  .sub_win = 0},
+    {.win = 0, .action = REG, .text = "Playlist",  .sub_win = 0},
     {.win = 0, .action = REG, .text = "Made",  .sub_win = 0},
     {.win = 0, .action = EXIT, .text = "Exit",  .sub_win = 0}
 };
@@ -370,7 +395,6 @@ static int fib_filter_audio_filename(const char *name) {
 	return 0;
 }
 
-
 void sh_cleanup(Display *disp, char *fn, Window base_win) {
     x_fib_close(disp);
 	x_fib_save_recent("/tmp/sofd.recent");
@@ -409,6 +433,10 @@ void handle_label_actions(Display *disp, char *fn, Window base_win, int current_
     case OPEN_DIR:
         x_fib_show(disp, 0, 300, 300);
         break;
+    case URL:
+        char *site_url = "https://github.com/chuanerke/Shinon";
+        // error check later
+        execl("/usr/bin/xdg-open", "xdg-open", site_url, (char *)NULL);
     default:
         XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
     }
