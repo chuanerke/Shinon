@@ -2,6 +2,10 @@
 
 #include <stdio.h>
 
+/*
+    TODO: init_file for decoder only and less globals
+*/
+
 static ma_result result;
 static ma_decoder decoder;
 static ma_device_config device_config;

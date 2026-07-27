@@ -23,9 +23,11 @@
 #include "miniaudio/miniaudio.h"
 #include "audio/audio.h"
 
-// gcc -Wall -Wextra -Wno-unused-variable -std=gnu99 -D HAVE_X11 \
-// -lX11 -lXext -lm -lXpm -lpthread -o menu \
-// miniaudio/miniaudio.c audio/audio.c sofd/libsofd.c shinon.c 
+/*
+    gcc -Wall -Wextra -Wno-unused-variable -std=gnu99 -D \
+    HAVE_X11 -lX11 -lXext -lm -lXpm -lpthread -o menu \
+    miniaudio/miniaudio.c audio/audio.c sofd/libsofd.c shinon.c
+*/
 
 /*
     TODO: 
@@ -178,10 +180,7 @@ typedef struct {
 typedef struct {
     const char *link;
     const char *name;
-#if 0
     const char *type;
-    void *metadata;
-#endif
     uint8_t flags;
 } Song;
 
@@ -395,51 +394,40 @@ static int fib_filter_audio_filename(const char *name) {
 	return 0;
 }
 
-void sh_cleanup(Display *disp, char *fn, Window base_win) {
-    x_fib_close(disp);
-	x_fib_save_recent("/tmp/sofd.recent");
-	x_fib_free_recent();
+// assumes ext has allocated buffer already
+char *rmv_file_ext(char *name, char *ext) {
+    const int l3 = strlen(name) - 3;
+	const int l4 = l3 - 1;
+	const int l5 = l4 - 1;
 
-    uninit_data();
+    char *to_ret = malloc(l3 + 1);
 
-    free(fn);
+    if (
+        (l4 > 0 ) && (
+            !strcasecmp(&name[l4], ".mp2") || 
+            !strcasecmp(&name[l4], ".mp3") || 
+            !strcasecmp(&name[l4], ".ogg") || 
+            !strcasecmp(&name[l4], ".wav")
+        )
+    ) {
+            strncpy(to_ret, name, l4);
+            to_ret[l4] = '\0';
+            strcpy(ext, &name[l4+1]);
+            return to_ret;
+    } 
+    if (
+        (l5 > 0) && (
+            !strcasecmp(&name[l5], ".flac")
+        )
+    ) {
+            strncpy(to_ret, name, l5);
+            to_ret[l5] = '\0';
+            strcpy(ext, &name[l5+1]);
+            return to_ret;
+    } 
 
-    for (size_t i = 0; i < 5; i++) {
-        XUnmapWindow(disp, labels[i].win);
-        XDestroyWindow(disp, labels[i].win);
-    }
-
-    XUnmapWindow(disp, button.win);
-    XUnmapWindow(disp, titlebar.win);
-    XUnmapWindow(disp, pl_editor.win);
-    XUnmapWindow(disp, base_win);
-
-    XDestroyWindow(disp, button.win);
-    XDestroyWindow(disp, titlebar.win);
-    XDestroyWindow(disp, pl_editor.win);
-    XDestroyWindow(disp, base_win);
-    
-    XCloseDisplay(disp);
-}
-
-void handle_label_actions(Display *disp, char *fn, Window base_win, int current_label) {
-    char *clicked = "CLICKED!";
-
-    switch (labels[current_label].action) {
-    case EXIT:
-        sh_cleanup(disp, fn, base_win);
-        exit(1);
-        break;
-    case OPEN_DIR:
-        x_fib_show(disp, 0, 300, 300);
-        break;
-    case URL:
-        char *site_url = "https://github.com/chuanerke/Shinon";
-        // error check later
-        execl("/usr/bin/xdg-open", "xdg-open", site_url, (char *)NULL);
-    default:
-        XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
-    }
+    free(to_ret);
+	return name;
 }
 
 void init_titlebar(Display *disp, Window root_win, char *given_text) {
@@ -520,7 +508,7 @@ void anim_poll(void) {
 
 _Bool calc_titlebar_ticker(void) {
     // 4 5 (uneven?)
-    if (tb_ticker++ >> 4 & 0x1) {
+    if (tb_ticker++ >> 6 & 0x1) {
         return True;
     }
     return False;
@@ -562,7 +550,12 @@ char *get_song_title(char *link) {
     return buf_str;
 }
 
-#define create_song(link) (Song) {link, get_song_title(link), 0}
+// #define create_song(link) (Song) {link, get_song_title(link),  0}
+Song create_song(char *link) {
+    char *ext = malloc(sizeof(*ext) * 6);
+    char *title = rmv_file_ext(get_song_title(link), ext);
+    return (Song) {link, title, ext, 0};
+}
 
 void circular_text(char **temp_char) {
     char *n_str = malloc(sizeof(char) * (titlebar.text_len+1));
@@ -613,6 +606,71 @@ void draw_pl(Display *disp) {
 
     XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+1), t_buf, t_buf_len);
     // XDrawImageString(disp, pl_editor.buffer, pl_editor.gc.main_gc, 0, 15 * (i+2), c_cursor, strlen(c_cursor));
+    free(t_buf);
+}
+
+void sh_cleanup(Display *disp, char *fn, Base_window base_win, GC gc) {
+    x_fib_close(disp);
+	x_fib_save_recent("/tmp/sofd.recent");
+	x_fib_free_recent();
+
+    uninit_data();
+
+    free(fn);
+    free(c_len);
+    free(c_cursor);
+
+    for (size_t i = 0; i < 5; i++) {
+        XFreeGC(disp, labels[i].gc);
+        XUnmapWindow(disp, labels[i].win);
+        XDestroyWindow(disp, labels[i].win);
+    }
+
+    XUnmapWindow(disp, button.win);
+    XUnmapWindow(disp, titlebar.win);
+    XUnmapWindow(disp, pl_editor.win);
+    XUnmapWindow(disp, base_win.win);
+
+    XFreeGC(disp, gc);
+
+    XDestroyWindow(disp, button.win);
+    XDestroyWindow(disp, titlebar.win);
+    XDestroyWindow(disp, pl_editor.win);
+    XDestroyWindow(disp, base_win.win);
+    
+    XCloseDisplay(disp);
+}
+
+void handle_label_actions(Display *disp, char *fn, Base_window base_win, int current_label, GC gc) {
+    char *clicked = "CLICKED!";
+
+    switch (labels[current_label].action) {
+    case EXIT:
+        sh_cleanup(disp, fn, base_win, gc);
+        exit(1);
+        break;
+    case OPEN_DIR:
+        x_fib_show(disp, 0, 300, 300);
+        break;
+    case URL:
+        char *site_url = "https://github.com/chuanerke/Shinon";
+        // error check later
+        execl("/usr/bin/xdg-open", "xdg-open", site_url, (char *)NULL);
+        break;
+    default:
+        XDrawImageString(disp, labels[current_label].win, labels[current_label].gc, 2, 14, clicked, strlen(clicked));
+    }
+}
+
+void get_cursor_pos(Display *disp, Window win, int *cursor_x, int *cursor_y) {
+    Window root_ret, child_ret;
+    int win_x, win_y;
+    unsigned int mask_ret;
+
+    _Bool x_ret = XQueryPointer(
+        disp, win, &root_ret, &child_ret, &win_x, 
+        &win_y, cursor_x, cursor_y, &mask_ret
+    );
 }
 
 int main() {
@@ -718,10 +776,12 @@ int main() {
                     init_file(fn);
                     len = get_length();
                     cursor = get_cursor();
-                    char *buf_str = get_song_title(fn);
+                    // no error handling
+                    char *ext = malloc(sizeof(*ext) * 6);
+                    char *buf_str = rmv_file_ext(get_song_title(fn), ext);
                     Song song = create_song(fn);
                     printf("%s\n", song.name);
-
+                    printf("%s\n", ext);
                     list_append(def_pl, song);
                     draw_pl(disp);
 
@@ -732,7 +792,6 @@ int main() {
                         pl_editor.specs.win_width, pl_editor.specs.win_height, 0, 0
                     );
                     if (titlebar.text_len < strlen(buf_str)) {
-                        printf("%d\n", strlen(buf_str));
                         char *tmp;
                         if ((tmp = realloc(titlebar.text, sizeof(*buf_str) * (strlen(buf_str) + 1))) != NULL) {
                             titlebar.text = tmp;
@@ -778,8 +837,15 @@ int main() {
                         mapped ^= 0x1;
                     } 
 
+                    if (pl_editor.win == event.xbutton.window) {
+                        int cursor_x, cursor_y;
+                        // may have to make 3 windows
+                        get_cursor_pos(disp, pl_editor.win, &cursor_x, &cursor_y);
+                        printf("%d - %d\n", cursor_x, cursor_y);
+                    }
+
                     if (labels[current_label].win == event.xbutton.window) {
-                        handle_label_actions(disp, fn, base_win.win, current_label);
+                        handle_label_actions(disp, fn, base_win, current_label, gc);
                     } 
 
                     if (base_win.win == event.xbutton.window) {
